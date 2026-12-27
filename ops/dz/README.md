@@ -1,4 +1,4 @@
-# Nehedrou 1.0.0-rc.1 • pilote fictif autonome
+# Nehedrou 1.0.1 • pilote fictif autonome
 
 Sur Ubuntu 24.04 x86_64 vierge avec Docker Engine, Compose v2 récent, openssl,
 python3 et curl, depuis la racine des sources, exécuter en administrateur.
@@ -11,6 +11,7 @@ sudo bash ops/dz/pilot.sh init pilote.example.invalid
 sudo bash ops/dz/pilot.sh up
 sudo bash ops/dz/pilot.sh status
 sudo bash ops/dz/pilot.sh seed
+sudo bash ops/dz/pilot.sh acceptance
 sudo bash ops/dz/pilot.sh backup
 sudo bash ops/dz/pilot.sh restore-test snapshot-AAAAMMJJTHHMMSSZ.enc
 ```
@@ -30,3 +31,12 @@ une nouvelle base et un nouveau répertoire privé. Vérifier les données resta
 stop conserve les volumes. Ne jamais détruire de volumes pour une mise à jour.
 Le script verify.sh est exclusivement destiné à une machine jetable vierge.
 Ne pas réutiliser de nom de projet ni de volume existant.
+
+La commande acceptance contrôle en interne la santé, douze pages en trois langues
+et les migrations. Son rapport de préparation reste distinct du résultat HTTP.
+Des conditions de lancement non remplies sont normales en démonstration.
+Vérifier également le DNS, le certificat et le mandataire depuis le réseau du site.
+La sauvegarde demande flock (util-linux) et un service web en marche. Elle écarte
+un deuxième lancement simultané puis attend la reprise du service et contrôle
+les pages. En cas d’erreur, relever le code de sortie et vérifier status avant de
+reprendre les opérations. L’existence du fichier ne suffit pas à valider la reprise.

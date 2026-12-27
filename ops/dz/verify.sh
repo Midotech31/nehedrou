@@ -13,6 +13,7 @@ pilot init pilot.example.invalid
 pilot up
 pilot status
 pilot seed
+pilot acceptance
 dc exec -T web sh -c 'echo fictional > /private/media/probe.txt'
 for path in healthz/ fr/ en/ ar/ fr/login/ ar/try/; do check "$path"; done
 count() { dc exec -T db psql -U postgres -d "$1" -Atc 'SELECT count(*) FROM core_user'; }
@@ -22,7 +23,8 @@ pilot restart
 check healthz/
 [[ "$(count nehedrou)" == "$before" ]]
 pilot backup
-dc up -d --wait --wait-timeout 320 web
+# The backup command must itself resume the web service before returning.
+pilot acceptance
 snapshot=$(basename "$DZ_STATE"/archives/snapshot-*.enc)
 pilot restore-test "$snapshot"
 copy=$(dc exec -T db psql -U postgres -d postgres -Atc "SELECT datname FROM pg_database WHERE datname LIKE 'restore_%'")
