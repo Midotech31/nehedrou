@@ -44,21 +44,33 @@ manage.py check_readiness --strict
 
 Le démarrage hébergé exécute automatiquement `check_readiness --strict` après les migrations lorsque `DEMO_MODE=0`, avant de lancer Gunicorn. Si un contrôle technique échoue, le processus s’arrête et l’instance ne sert pas l’application. La démonstration garde son chemin séparé et n’est pas soumise à cette porte tant que `DEMO_MODE=1`. Cette protection réduit le risque d’activer les dossiers réels sur une configuration incomplète ; elle ne valide ni l’efficacité clinique, ni le droit applicable, ni la livraison réelle des courriels. Les migrations peuvent utiliser l’hôte direct `POSTGRES_MIGRATION_HOST` ; le contrôle strict utilise `POSTGRES_HOST`, comme le serveur applicatif qui démarrera ensuite.
 
+Lorsque `POSTGRES_MIGRATION_HOST` diffère de l’hôte PostgreSQL de l’application, le démarrage vérifie la destination avant `migrate`. La route de migration doit voir un verrou PostgreSQL temporaire détenu par la route applicative puis constater sa libération. Ce test ne crée ni table ni donnée et s’applique aussi à la démonstration. En cas de configuration incohérente ou de connexion impossible, le processus s’arrête avant toute migration. Le contrôle complet de préparation s’exécute ensuite via l’hôte de l’application. Le test caractérise les connexions ouvertes au démarrage et complète la vérification des adresses et des droits par l’exploitant.
+
 Pour exercer `core.tests_concurrency`, configurer les variables PostgreSQL décrites dans `.env.example` sur un serveur fonctionnel et lancer la suite. Sous SQLite, les six tests sont explicitement ignorés, jamais comptés comme passés. La qualification 6 a exécuté les six cas sur PostgreSQL 17.11, puis restauré une base fictive dans une base distincte. Les preuves sont dans les journaux finaux et RESTAURATION_POSTGRESQL.json ; cela ne qualifie pas une exploitation de production.
 
 ## Couverture des variétés parlées — contrôle du 30 octobre 2026
 
 Les trois langues d’interface (`settings.LANGUAGES` : FR, EN, AR) ne définissent pas l’offre de contenu oral. En particulier, un contenu en arabe standard (MSA) ne couvre pas la Darja algérienne. `check_readiness` conserve `published_nondemo_counts` par langue comme information descriptive, mais son contrôle strict repose désormais sur chaque code exact de variété offerte.
 
-Par défaut, les quatre variétés sont `fr-fr-pilot` (français de France), `en-us-general-pilot` (anglais des États-Unis), `ar-msa-pilot` (arabe standard) et `ar-dz-pilot` (Darja algérienne). L’exploitant peut définir explicitement `OFFERED_CONTENT_VARIETIES` dans sa configuration Django, par exemple :
+Par défaut, les quatre variétés sont `fr-fr-pilot` (français de France), `en-us-general-pilot` (anglais des États-Unis), `ar-msa-pilot` (arabe standard) et `ar-dz-pilot` (Darja algérienne). Pour déclarer un autre périmètre sur un service hébergé, l’exploitant définit la variable d’environnement `NEHEDROU_OFFERED_CONTENT_VARIETIES` avec les seuls codes retenus, séparés par des virgules sans espaces. Laisser la variable absente pour utiliser les quatre valeurs par défaut. Les quatre valeurs ci-dessous illustrent le format attendu.
+
+```text
+NEHEDROU_OFFERED_CONTENT_VARIETIES=fr-fr-pilot,en-us-general-pilot,ar-msa-pilot,ar-dz-pilot
+```
+
+Le même réglage reste accessible dans une configuration Django personnalisée.
 
 ```python
 OFFERED_CONTENT_VARIETIES = ('fr-fr-pilot', 'en-us-general-pilot', 'ar-msa-pilot', 'ar-dz-pilot')
 ```
 
-La configuration doit être une liste ou un tuple non vide de codes uniques. Une configuration vide, doublonnée, fournie sous forme de chaîne seule ou contenant un code mal formé provoque une erreur explicite. Un code bien formé mais absent de la base reste visible dans `unknown_offered_content_varieties`, fait échouer `offered_content_varieties_exist` et le contrôle de couverture, puis fait échouer `--strict` après émission du rapport. Le JSON reste ainsi exploitable pour diagnostiquer une variété de référence manquante sans la supprimer discrètement de l’offre. Restreindre explicitement l’offre ne change aucune publication ni disponibilité et ne modifie pas les langues d’interface.
+Dans Django, le réglage est une liste ou un tuple non vide de codes uniques. Une variable définie mais vide, une virgule sans code, un doublon, un espace ou un joker provoque une erreur explicite. La validation utilise le même format d’identifiant que le catalogue. Un code bien formé mais absent de la base reste visible dans `unknown_offered_content_varieties`, fait échouer `offered_content_varieties_exist` et le contrôle de couverture, puis fait échouer `--strict` après émission du rapport. Le JSON reste ainsi exploitable pour diagnostiquer une variété de référence manquante sans la supprimer discrètement de l’offre. Ce réglage définit le périmètre déclaré dans le rapport. Les langues d’interface, publications, décisions de disponibilité et historiques suivent leurs règles propres.
 
 Le rapport ajoute `offered_content_varieties`, `published_nondemo_counts_by_variety` et `current_available_nondemo_counts_by_variety`. Le contrôle `current_available_nondemo_content_in_each_offered_variety` exige au moins une activité réelle actuellement utilisable dans chaque variété offerte : médias exacts, droits valides, avis courants et décision de disponibilité autorisée. Un brouillon, une copie de démonstration, une simple publication sans disponibilité ou une ancienne version supplantée ne satisfait pas cette couverture. Les comptes publiés conservent les versions historiques pour information ; leur présence ne vaut pas disponibilité actuelle. Le contrôle existant des médias et avis sur l’ensemble des versions publiées reste distinct.
+
+Le contrôle `current_available_practice_within_offered_varieties` exige que tout contenu réel et actuel utilisable pour la pratique à domicile appartienne au périmètre déclaré. S’il reste une variété active en dehors de ce périmètre, le rapport affiche son code et le nombre de versions dans `currently_available_unlisted_nondemo_counts_by_variety`, puis `--strict` échoue. Vérifier le périmètre déclaré et les décisions d’ouverture correspondantes. Les sondes professionnelles conservent leurs indicateurs distincts.
+
+Le bloc JSON `execution` et la vue privée identifient le processus observé. Le SHA de build est fourni seulement par un environnement Render qui expose un SHA valide.
 
 Ce changement ne crée aucune approbation ni aucun contenu, ne transfère aucune qualification entre MSA et Darja et ne certifie pas une couverture clinique suffisante : le minimum informatique d’une version par variété reste un contrôle technique.
 

@@ -1,23 +1,27 @@
 import hashlib
 from django import forms
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.utils.translation import gettext as _
+from django.utils.translation import gettext as _, gettext_lazy
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_http_methods
 from care.models import Child, Program, PracticeSession, ProgramItem, Observation, FamilyLink
 from catalog.models import Activity
-from .access import clinician_child, professional_children, manager, visible_children, membership
+from .access import clinician_child, professional_children, manager, visible_children, membership, is_family_workspace
 from .form_scope import practice_form_scope, ERROR as PRACTICE_SCOPE_ERROR
+from .billing import ENTITLEMENT_EDIT_FIELDS, entitlement_form_snapshot
+from .practice_access_views import pending_access_requests
 from .forms import ChildForm, ProgramForm, ReassignForm, PrivacyDecisionForm
 from .models import Organization, PrivacyRequest, Invitation, Entitlement, Invoice, NoticeAcknowledgement
-from .access import CURRENT_NOTICE_VERSION, notice_gate
-from .services import audit, log_child_access, check_entitlement, create_program, lock_clinical_child, accept_invitation
+from .access import CURRENT_NOTICE_VERSION, notice_gate, PENDING_NOTICE_INVITATION_DIGEST, LEGACY_PENDING_NOTICE_INVITATION_TOKEN
+from .services import audit, log_child_access, check_entitlement, create_program, lock_clinical_child, accept_invitation_digest, revoke_practice_invitation
 
 @login_required
 def child_edit(request, pk):
@@ -146,8 +150,9 @@ def requests(request):
 def resolve_request(request, pk):
     obj = get_object_or_404(privacy_scope(request).select_related('child'), pk=pk)
     # A manager administers requests, but only the responsible clinician can erase clinical records.
-    can_erase = obj.child and professional_children(request.user).filter(pk=obj.child_id).exists()
-    form = PrivacyDecisionForm(request.POST or None)
+    can_erase = (obj.kind == 'erasure' and obj.child_id is not None
+        and professional_children(request.user).filter(pk=obj.child_id).exists())
+    form = PrivacyDecisionForm(request.POST or None, can_erase=can_erase)
     if request.method == 'POST' and form.is_valid():
         try:
             from .services import resolve_privacy
@@ -160,7 +165,7 @@ def resolve_request(request, pk):
 class BillingForm(forms.ModelForm):
     class Meta:
         model = Entitlement
-        fields = ['plan', 'status', 'expires_at', 'child_quota', 'practitioner_quota', 'amount', 'currency', 'billing_reference']
+        fields = ENTITLEMENT_EDIT_FIELDS
         labels = {'plan': _('Plan name'), 'status': _('Status'), 'expires_at': _('Access until'), 'child_quota': _('Child profile quota'), 'practitioner_quota': _('Practitioner quota'), 'amount': _('Amount'), 'currency': _('Currency'), 'billing_reference': _('Billing reference')}
 
 class InvoiceForm(forms.ModelForm):
@@ -176,44 +181,65 @@ class InvoiceForm(forms.ModelForm):
         self.instance.paid_at = timezone.now() if data.get('status') == 'paid' else None
         return data
 
+@never_cache
 @login_required
 @permission_required('core.manage_entitlements', raise_exception=True)
 @require_http_methods(['GET', 'POST'])
 def billing(request, pk=None):
     if pk is None:
-        return render(request, 'billing/index.html', {'organizations': Organization.objects.all().order_by('name')})
-    org = get_object_or_404(Organization, pk=pk)
+        return render(request, 'billing/index.html', {
+            'organizations': Organization.objects.all().order_by('name'),
+            'pending_access_requests': pending_access_requests(),
+        })
     if request.method == 'POST':
-        # Lock the parent even when no entitlement exists: concurrent first
-        # saves must share one lock, not race to create a OneToOne record.
+        # Serialize first-time creation and edits with other practice mutations.
         with transaction.atomic():
             org = get_object_or_404(Organization.objects.select_for_update(), pk=pk)
             entitlement = Entitlement.objects.filter(organization=org).first()
-            created = entitlement is None
-            form = BillingForm(request.POST, instance=entitlement or Entitlement(organization=org))
-            if form.is_valid():
-                entitlement = form.save()
-                audit(request.user, 'entitlement.created' if created else 'entitlement.updated', entitlement, org)
-                return redirect('billing_detail', pk=pk)
+            token, matches = entitlement_form_snapshot(request, org, entitlement)
+            form = None
+            if matches:
+                instance = entitlement if entitlement is not None else Entitlement(organization=org)
+                form = BillingForm(request.POST, instance=instance)
+                if form.is_valid():
+                    saved = form.save()
+                    audit(request.user, 'entitlement.created' if entitlement is None else 'entitlement.updated', saved, org)
+                    return redirect('billing_detail', pk=pk)
     else:
-        # Display defaults on an unsaved instance. Visiting this page must not
-        # grant access, create billing data, or alter existing rights.
+        org = get_object_or_404(Organization, pk=pk)
         entitlement = Entitlement.objects.filter(organization=org).first()
+        token, matches = entitlement_form_snapshot(request, org, entitlement)
         form = BillingForm(instance=entitlement or Entitlement(organization=org))
-    return render(request, 'billing/detail.html', {'organization': org, 'form': form, 'invoices': org.invoice_set.all().order_by('-issued_at')})
+    return render(request, 'billing/detail.html', {
+        'organization': org, 'form': form, 'entitlement_snapshot': token,
+        'invoices': org.invoice_set.all().order_by('-issued_at'),
+    }, status=200 if matches else 409)
 
 @login_required
 @permission_required('core.manage_entitlements', raise_exception=True)
 def invoice_create(request, pk):
     org = get_object_or_404(Organization, pk=pk)
-    form = InvoiceForm(request.POST or None, instance=Invoice(organization=org))
+    data = request.POST if request.method == 'POST' else None
+    form = InvoiceForm(data, instance=Invoice(organization=org))
     if request.method == 'POST' and form.is_valid():
         invoice = form.save(commit=False)
-        if invoice.status == 'paid':
-            invoice.paid_at = timezone.now()
-        invoice.save()
-        audit(request.user, 'invoice.recorded', invoice, org)
-        return redirect('billing_detail', pk=pk)
+        saved = False
+        try:
+            with transaction.atomic():
+                invoice.save()
+                saved = True
+                audit(request.user, 'invoice.recorded', invoice, org)
+        except ValidationError as error:
+            if saved:
+                raise
+            form.add_error(None, error)
+        except IntegrityError:
+            # The number may have been recorded after model validation.
+            if saved or not Invoice.objects.filter(number=invoice.number).exists():
+                raise
+            form.add_error('number', invoice.unique_error_message(Invoice, ['number']))
+        else:
+            return redirect('billing_detail', pk=pk)
     return render(request, 'form.html', {'title': _('Record a manual invoice'), 'form': form, 'submit': _('Save')})
 
 @login_required
@@ -221,21 +247,50 @@ def invoice_create(request, pk):
 def revoke_member_invitation(request, pk):
     member = manager(request)
     invite = get_object_or_404(Invitation, pk=pk, organization=member.organization, kind='clinician')
-    invite.revoked = True
-    invite.save()
-    audit(request.user, 'invitation.revoked', invite, member.organization)
+    try:
+        revoke_practice_invitation(request.user, invite.pk, member.organization, None, 'clinician')
+    except ValidationError as error:
+        messages.error(request, ' '.join(error.messages))
     return redirect('members')
 
 def pending_notice_invitation(request):
-    token = request.session.get('pending_notice_invitation_token', '')
-    if not token:
-        return None
-    token_hash = hashlib.sha256(token.encode()).hexdigest()
-    invitation = Invitation.objects.filter(token_hash=token_hash, email__iexact=request.user.email).select_related('organization').first()
+    digest = request.session.get(PENDING_NOTICE_INVITATION_DIGEST)
+    if not digest:
+        # Sessions created by older releases can finish the same notice step.
+        legacy_token = request.session.pop(LEGACY_PENDING_NOTICE_INVITATION_TOKEN, '')
+        if not legacy_token:
+            return None
+        digest = hashlib.sha256(legacy_token.encode()).hexdigest()
+    invitation = Invitation.objects.filter(
+        token_hash=digest, email__iexact=request.user.email,
+    ).select_related('organization').first()
     if not invitation or not invitation.available:
-        request.session.pop('pending_notice_invitation_token', None)
+        request.session.pop(PENDING_NOTICE_INVITATION_DIGEST, None)
         return None
+    if not request.session.get(PENDING_NOTICE_INVITATION_DIGEST):
+        request.session[PENDING_NOTICE_INVITATION_DIGEST] = digest
     return invitation
+
+
+def _notice_contact_email(request, organization, invitation, member):
+    if settings.DEMO_MODE or organization is None:
+        return ''
+    if invitation:
+        return organization.data_notice_contact_email
+    if request.practice_selection_required:
+        return ''
+    if member:
+        return organization.data_notice_contact_email
+    if is_family_workspace(request):
+        organizations = (
+            FamilyLink.objects.filter(user=request.user, active=True)
+            .order_by('child__organization_id')
+            .values_list('child__organization_id', flat=True)
+            .distinct()
+        )
+        if list(organizations[:2]) == [organization.pk]:
+            return organization.data_notice_contact_email
+    return ''
 
 
 @login_required
@@ -252,9 +307,9 @@ def notice(request):
                 obj, _created = NoticeAcknowledgement.objects.get_or_create(user=request.user, organization=org, version=CURRENT_NOTICE_VERSION, defaults={'language': get_language()})
                 audit(request.user, 'notice.acknowledged', obj, org)
                 if pending:
-                    accept_invitation(request.user, request.session['pending_notice_invitation_token'])
+                    accept_invitation_digest(request.user, pending.token_hash)
             if pending:
-                request.session.pop('pending_notice_invitation_token', None)
+                request.session.pop(PENDING_NOTICE_INVITATION_DIGEST, None)
                 request.session['workspace'] = 'family' if pending.kind == 'family' else 'professional'
                 if pending.kind == 'clinician':
                     request.session['organization'] = str(pending.organization_id)
@@ -262,14 +317,31 @@ def notice(request):
             return redirect('dashboard')
         except ValidationError as error:
             messages.error(request, ' '.join(error.messages))
-    return render(request, 'privacy/notice.html', {'organization': org, 'practice_scope': scope, 'scope_error': PRACTICE_SCOPE_ERROR if not scope_valid else ''}, status=200 if scope_valid else 409)
+    return render(request, 'privacy/notice.html', {
+        'organization': org,
+        'notice_contact_email': _notice_contact_email(request, org, pending, member),
+        'practice_scope': scope,
+        'scope_error': PRACTICE_SCOPE_ERROR if not scope_valid else '',
+    }, status=200 if scope_valid else 409)
+
 
 class OrganizationForm(forms.ModelForm):
     retention_days = forms.IntegerField(required=False, min_value=0, label=_('Retention period in days'), help_text=_('Choose this policy with your practice adviser before processing erasure.'))
     class Meta:
         model = Organization
-        fields = ['name', 'country', 'retention_days']
-        labels = {'name': _('Practice name'), 'country': _('Country code')}
+        fields = ['name', 'country', 'retention_days', 'data_notice_contact_email']
+        labels = {
+            'name': _('Practice name'),
+            'country': _('Country code'),
+            'data_notice_contact_email': gettext_lazy('Email address shown on the data notice'),
+        }
+        help_texts = {
+            'data_notice_contact_email': gettext_lazy(
+                'Use a practice address for data questions. It is shown to authorized users and invited recipients for this practice.'
+            ),
+        }
+        widgets = {'data_notice_contact_email': forms.EmailInput(attrs={'dir': 'ltr'})}
+
 
 @login_required
 def organization_settings(request):
@@ -279,7 +351,12 @@ def organization_settings(request):
     if not scope_valid:
         form.add_error(None, PRACTICE_SCOPE_ERROR)
     if request.method == 'POST' and scope_valid and form.is_valid():
-        org = form.save()
+        if 'data_notice_contact_email' in request.POST:
+            org = form.save()
+        else:
+            # An older form can still save the previous fields without overwriting the contact.
+            org = form.save(commit=False)
+            org.save(update_fields=['name', 'country', 'retention_days'])
         audit(request.user, 'organization.settings_updated', org, org)
         return redirect('members')
     return render(request, 'form.html', {'title': _('Practice settings'), 'form': form, 'submit': _('Save'), 'practice_scope': scope}, status=200 if scope_valid else 409)

@@ -18,6 +18,6 @@ class PortableInterfaceTests(TestCase):
                 response = self.client.get(f"/{lang}/")
                 self.assertContains(response, 'name="description"')
                 self.assertNotContains(response, "Nehedrou · Nehedrou")
-                self.assertContains(response, "nehedrou-child-profile-192.png")
+                self.assertContains(response, "nehedrou-child-profile-header.png")
                 self.assertContains(response, 'dir="rtl"' if lang == "ar" else 'dir="ltr"')
                 self.assertContains(self.client.get(f"/{lang}/login/"), "noindex")

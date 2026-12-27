@@ -4,12 +4,13 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import urlsplit
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 from catalog.models import Activity, Variety
 from catalog.content_catalog import current_catalog
 from catalog.integrity import integrity_scope, prepare_activities
-from core.ops_readiness import smtp_configuration, email_configuration
+from core.ops_readiness import smtp_configuration, email_configuration, execution_context, operator_acceptance_report
 from core.models import ProcessingActivity
 
 
@@ -18,8 +19,17 @@ DEFAULT_OFFERED_CONTENT_VARIETIES = ('fr-fr-pilot', 'en-us-general-pilot', 'ar-m
 
 def offered_content_varieties():
     configured = getattr(settings, 'OFFERED_CONTENT_VARIETIES', DEFAULT_OFFERED_CONTENT_VARIETIES)
-    if not isinstance(configured, (tuple, list)) or not configured or any(not isinstance(code, str) or not code or code != code.strip() for code in configured) or len(set(configured)) != len(configured):
-        raise CommandError('OFFERED_CONTENT_VARIETIES must be a nonempty list or tuple of unique exact variety codes.')
+    error = 'OFFERED_CONTENT_VARIETIES must be a nonempty list or tuple of unique exact variety codes.'
+    if (not isinstance(configured, (tuple, list)) or not configured
+            or any(not isinstance(code, str) for code in configured)
+            or len(set(configured)) != len(configured)):
+        raise CommandError(error)
+    code_field = Variety._meta.get_field('code')
+    try:
+        for code in configured:
+            code_field.clean(code, None)
+    except ValidationError:
+        raise CommandError(error) from None
     return tuple(configured)
 
 
@@ -31,6 +41,7 @@ class Command(BaseCommand):
         parser.add_argument('--strict', action='store_true', help='Fail if any technical gate is unmet.')
 
     def handle(self, *args, **options):
+        execution = {**execution_context(), 'delivery': 'management_command'}
         offered = offered_content_varieties()
         known_offered = set(Variety.objects.filter(code__in=offered).values_list('code', flat=True))
         unknown_offered = sorted(set(offered) - known_offered)
@@ -57,7 +68,7 @@ class Command(BaseCommand):
                 'missing_one_or_more_audio_references': sum(not activity.audio_a.strip() or not activity.audio_b.strip() for activity in records),
             }
         published = Activity.objects.filter(state='published', is_demo=False).select_related('variety')
-        current_ids = set(current_catalog(published).values_list('pk', flat=True))
+        current_ids = set(current_catalog(published, real_only=True).values_list('pk', flat=True))
         # Share byte checks only within this invocation, never with a later run.
         with integrity_scope():
             catalogue = prepare_activities(list(published))
@@ -68,6 +79,8 @@ class Command(BaseCommand):
         available_varieties = Counter(a.variety.code for a in catalogue if a.pk in current_ids and qualified[a.pk])
         published_by_variety = {code: published_varieties[code] for code in offered}
         available_by_variety = {code: available_varieties[code] for code in offered}
+        available_outside_offer = {code: available_varieties[code]
+                                   for code in sorted(available_varieties) if code not in offered}
         # Re-check deployment origin and durable media. Published versions are immutable.
         unavailable = sum(not qualified[a.pk] for a in catalogue)
         origin = urlsplit(settings.PUBLIC_ORIGIN)
@@ -92,11 +105,13 @@ class Command(BaseCommand):
             'email_configured': email['configured'],
             'offered_content_varieties_exist': not unknown_offered,
             'current_available_nondemo_content_in_each_offered_variety': not unknown_offered and all(available_by_variety.values()),
+            'current_available_practice_within_offered_varieties': not available_outside_offer,
             'published_audio_and_current_reviews_available': bool(catalogue) and unavailable == 0,
         }
         report = {
             'technical_gates_passed': all(checks.values()),
             'checks': checks,
+            'execution': execution,
             'processing_register': {
                 'active_platform_records': register.count(),
                 'active_by_capacity': {capacity: register.filter(register_capacity=capacity).count()
@@ -111,11 +126,13 @@ class Command(BaseCommand):
             'unknown_offered_content_varieties': unknown_offered,
             'published_nondemo_counts_by_variety': published_by_variety,
             'current_available_nondemo_counts_by_variety': available_by_variety,
+            'currently_available_unlisted_nondemo_counts_by_variety': available_outside_offer,
             'editorial_pipeline_by_variety': editorial_pipeline,
             'editorial_pipeline_scope': 'Counts the highest-numbered non-demo version in each series regardless of editorial state. Missing audio counts blank A/B references only; it does not verify file integrity, variety, rights, review or availability.',
             'content_coverage_scope': 'Interface-language counts are descriptive only. Every explicitly offered spoken variety requires its own currently usable non-demo practice version, exact media, current reviews and authorised availability; MSA never covers Algerian Darja.',
             'versions_with_unavailable_audio_or_reviews': unavailable,
             'manual_gates_required': ['professional_content_and_audio_validation', 'native_language_review', 'reviewer_identity_and_variety_competence_independently_verified', 'browser_and_accessibility_acceptance', 'backup_restore_and_concurrency_acceptance', 'applicable_launch_obligations', 'processing_register_accuracy_and_legal_review', 'clinical_effectiveness_claims_require_separate_evidence'],
+            'operator_acceptance': operator_acceptance_report(),
             'storage_scope': 'Durability is operator-declared; verify persistence across restart, backup scheduling, off-host retention and restoration before launch.',
             'scope': 'A technical report, never clinical validation or commercial approval.',
         }
@@ -137,6 +154,11 @@ class Command(BaseCommand):
                 self.stdout.write('CONTENT ' + code + ': ' + json.dumps(counts, sort_keys=True))
             if unknown_offered:
                 self.stdout.write('BLOCK unknown offered content varieties: ' + ', '.join(unknown_offered))
+            if available_outside_offer:
+                self.stdout.write('BLOCK currently available practice outside the declared offer: ' +
+                                  json.dumps(available_outside_offer))
+            for requirement in report['operator_acceptance']['required']:
+                self.stdout.write('NOT EVALUATED operator acceptance: ' + requirement)
             self.stdout.write(report['scope'])
         if options['strict'] and not report['technical_gates_passed']:
             raise CommandError('Technical launch gates are not met.')
