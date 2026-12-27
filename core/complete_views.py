@@ -166,20 +166,28 @@ class BillingForm(forms.ModelForm):
     class Meta:
         model = Entitlement
         fields = ENTITLEMENT_EDIT_FIELDS
-        labels = {'plan': _('Plan name'), 'status': _('Status'), 'expires_at': _('Access until'), 'child_quota': _('Child profile quota'), 'practitioner_quota': _('Practitioner quota'), 'amount': _('Amount'), 'currency': _('Currency'), 'billing_reference': _('Billing reference')}
+        labels = {
+            'plan': gettext_lazy('Plan name'),
+            'status': gettext_lazy('Status'),
+            'expires_at': gettext_lazy('Access until'),
+            'child_quota': gettext_lazy('Child profile quota'),
+            'practitioner_quota': gettext_lazy('Practitioner quota'),
+            'amount': gettext_lazy('Amount'),
+            'currency': gettext_lazy('Currency'),
+            'billing_reference': gettext_lazy('Billing reference'),
+        }
 
 class InvoiceForm(forms.ModelForm):
     class Meta:
         model = Invoice
         fields = ['number', 'amount', 'currency', 'status', 'reference']
-        labels = {'number': _('Invoice number'), 'amount': _('Amount'), 'currency': _('Currency'), 'status': _('Status'), 'reference': _('Payment reference')}
-
-    def clean(self):
-        data = super().clean()
-        # Creation may already record an externally paid invoice. Bind its date
-        # before ModelForm runs the model's status/date consistency validation.
-        self.instance.paid_at = timezone.now() if data.get('status') == 'paid' else None
-        return data
+        labels = {
+            'number': gettext_lazy('Invoice number'),
+            'amount': gettext_lazy('Amount'),
+            'currency': gettext_lazy('Currency'),
+            'status': gettext_lazy('Status'),
+            'reference': gettext_lazy('Payment reference'),
+        }
 
 @never_cache
 @login_required
@@ -326,13 +334,13 @@ def notice(request):
 
 
 class OrganizationForm(forms.ModelForm):
-    retention_days = forms.IntegerField(required=False, min_value=0, label=_('Retention period in days'), help_text=_('Choose this policy with your practice adviser before processing erasure.'))
+    retention_days = forms.IntegerField(required=False, min_value=0, label=gettext_lazy('Retention period in days'), help_text=gettext_lazy('Choose this policy with your practice adviser before processing erasure.'))
     class Meta:
         model = Organization
         fields = ['name', 'country', 'retention_days', 'data_notice_contact_email']
         labels = {
-            'name': _('Practice name'),
-            'country': _('Country code'),
+            'name': gettext_lazy('Practice name'),
+            'country': gettext_lazy('Country code'),
             'data_notice_contact_email': gettext_lazy('Email address shown on the data notice'),
         }
         help_texts = {

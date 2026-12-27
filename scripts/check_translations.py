@@ -12,7 +12,9 @@ for folder in ['core', 'care', 'catalog', 'followup', 'qualification']:
             continue
         tree = ast.parse(path.read_text(encoding='utf-8-sig'))
         for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == '_' and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                    and node.func.id in {'_', 'gettext', 'gettext_lazy'} and node.args
+                    and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
                 keys.add(node.args[0].value)
 for path in (root / 'templates').rglob('*.html'):
     matches = re.findall(r'''{%\s*(?:translate|trans)\s+(?:"([^"]+)"|'([^']+)')''', path.read_text(encoding='utf-8'))

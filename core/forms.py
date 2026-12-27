@@ -13,6 +13,7 @@ class SignupForm(UserCreationForm):
     class Meta:
         model = User
         fields = ['username', 'email', 'instruction_language', 'practice_name']
+        labels = {'email': _('Email')}
 
 class InviteSignupForm(UserCreationForm):
     class Meta:
