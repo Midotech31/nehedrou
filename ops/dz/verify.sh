@@ -6,6 +6,7 @@ cd "$(dirname "$0")"
 pilot() { bash pilot.sh "$@"; }
 dc() { docker compose -p nehdz --env-file "$DZ_STATE/pilot.env" -f compose.yaml "$@"; }
 check() {
+  echo "HTTP $1"
   curl --silent --show-error --fail --max-time 15 -H 'Host: pilot.example.invalid' -H 'X-Forwarded-Proto: https' "http://127.0.0.1:18080/$1" >/dev/null
 }
 pilot init pilot.example.invalid

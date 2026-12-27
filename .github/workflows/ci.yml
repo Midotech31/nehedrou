@@ -70,6 +70,7 @@ jobs:
             if curl --silent --show-error --fail \
               --header 'X-Forwarded-Proto: https' \
               http://127.0.0.1:10000/healthz/; then
+              curl --silent --show-error --fail --header 'X-Forwarded-Proto: https' http://127.0.0.1:10000/fr/ >/dev/null
               exit 0
             fi
             sleep 1
