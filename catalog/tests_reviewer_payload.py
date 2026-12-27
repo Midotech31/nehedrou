@@ -81,7 +81,11 @@ class ReviewerPayloadTests(TestCase):
                 response=self.page()
                 self.assertContains(response,'data-response-mode="'+mode+'"')
                 self.assertContains(response,'data-requested-target="'+state+'"')
-        Activity.objects.filter(pk=self.activity.pk).update(response_mode='legacy-unknown',requested_target='z')
+        # Unknown legacy values must still fit the PostgreSQL column.
+        legacy_mode = 'legacy-x'
+        self.assertLessEqual(len(legacy_mode), Activity._meta.get_field('response_mode').max_length)
+        self.assertNotIn(legacy_mode, dict(Activity.RESPONSE_CHOICES))
+        Activity.objects.filter(pk=self.activity.pk).update(response_mode=legacy_mode, requested_target='z')
         response=self.page()
         self.assertContains(response,'data-response-mode="unknown"')
         self.assertContains(response,'data-requested-target="unknown"')

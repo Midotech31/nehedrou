@@ -162,6 +162,7 @@ jobs:
           core.tests_operations_views.DatabaseProbeTimeoutTests
           catalog.tests_guided_audio.GuidedAudioConcurrencyTests
           catalog.tests_image_rights
+          catalog.tests_reviewer_payload
           catalog.tests_recording_retention.RecordingRetentionCommitAckTests
           catalog.tests_recording_retention.RecordingRetentionConcurrencyTests
           catalog.tests_working_concurrency.WorkingCopyConcurrencyTests
