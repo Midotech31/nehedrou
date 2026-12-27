@@ -282,8 +282,10 @@ def _write_staged_media(stage, entries):
             output.write(data)
 
 
-def restore_backup(source, media_destination, sqlite_destination=None, postgres_database=None):
+def restore_backup(source, media_destination, sqlite_destination=None, postgres_database=None, *, portable_local=False):
     manifest, entries, sha256 = _inspect_backup(source)
+    if portable_local and manifest['database_engine'] != 'postgresql':
+        raise CommandError('Portable import only applies to PostgreSQL backups.')
     media = private_path(media_destination)
     if media.exists() or media.is_symlink():
         raise CommandError('Restore media into a fresh directory only.')
@@ -310,6 +312,9 @@ def restore_backup(source, media_destination, sqlite_destination=None, postgres_
         import psycopg
         config=settings.DATABASES['default']
         verified_host = _postgres_host(config)
+        if portable_local:
+            from core.portable_restore import prepare_import, validate_destination
+            validate_destination(config, verified_host, postgres_database)
         with psycopg.connect(host=verified_host,port=config.get('PORT') or 5432,
                 user=config.get('USER'),password=config.get('PASSWORD'),dbname=postgres_database,connect_timeout=5, **({'sslmode':config['OPTIONS']['sslmode']} if config.get('OPTIONS',{}).get('sslmode') else {})) as connection:
             if postgres_target_has_user_objects(connection):
@@ -331,9 +336,14 @@ def restore_backup(source, media_destination, sqlite_destination=None, postgres_
             with tempfile.TemporaryDirectory(prefix='nehedrou-restore-', dir=media.parent) as directory:
                 temporary = Path(directory) / 'database.bin'
                 temporary.write_bytes(entries['database.bin'])
-                database_started = True
-                pg_command('pg_restore', postgres_database, ['--exit-on-error', '--single-transaction',
-                    '--no-owner', '--no-acl', str(temporary)], verified_host=verified_host)
+                if portable_local:
+                    execute, converted = prepare_import(temporary, config, verified_host, postgres_database)
+                    database_started = True
+                    execute()
+                else:
+                    database_started = True
+                    pg_command('pg_restore', postgres_database, ['--exit-on-error', '--single-transaction',
+                        '--no-owner', '--no-acl', str(temporary)], verified_host=verified_host)
                 database_restored = True
         if media.exists() or media.is_symlink():
             raise FileExistsError
@@ -357,4 +367,6 @@ def restore_backup(source, media_destination, sqlite_destination=None, postgres_
     if manifest['database_engine'] == 'postgresql':
         result.update(target_precondition='no_application_objects_or_stateful_extension_relations',
             extension_code_may_preexist=True, operator_isolation_required=True)
+    if portable_local:
+        result['ignored_pg_attver_directives'] = converted
     return result
