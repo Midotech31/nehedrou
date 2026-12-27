@@ -189,6 +189,13 @@ class InvoiceForm(forms.ModelForm):
             'reference': gettext_lazy('Payment reference'),
         }
 
+    def clean(self):
+        data = super().clean()
+        # Creation may already record an externally paid invoice. Bind its date
+        # before ModelForm runs the model's status/date consistency validation.
+        self.instance.paid_at = timezone.now() if data.get('status') == 'paid' else None
+        return data
+
 @never_cache
 @login_required
 @permission_required('core.manage_entitlements', raise_exception=True)
