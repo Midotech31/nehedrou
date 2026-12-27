@@ -30,5 +30,7 @@ pilot restore-test "$snapshot"
 copy=$(dc exec -T db psql -U postgres -d postgres -Atc "SELECT datname FROM pg_database WHERE datname LIKE 'restore_%'")
 [[ "$copy" == restore_* && "$(count "$copy")" == "$before" ]]
 dc exec -T web cmp /private/media/probe.txt "/private/$copy/probe.txt"
+dc exec -T web python /app/ops/dz/compare_restore.py "$copy"
+dc exec -T web python manage.py review_queue >/dev/null
 check fr/
 echo "PASS: 6 public URLs, $before fixture accounts, restart, encrypted backup, separate restore and byte comparison"

@@ -16,7 +16,7 @@ import base64, secrets, sys
 from pathlib import Path
 host, root = sys.argv[1:]
 with (Path(root)/'pilot.env').open('x') as f:
-    print('DOMAIN='+host, 'BACKUP_DIR='+root+'/archives', 'BUILD_ID=pilot-1.0.1', sep='\n', file=f)
+    print('DOMAIN='+host, 'BACKUP_DIR='+root+'/archives', 'BUILD_ID=pilot-1.0.2', sep='\n', file=f)
     for key in ['APP_DB_PASSWORD', 'PG_ADMIN_PASSWORD','DJANGO_SECRET_KEY']:
         print(key+'='+secrets.token_hex(40), file=f)
     print('NEHEDROU_BACKUP_KEY='+base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(), file=f)

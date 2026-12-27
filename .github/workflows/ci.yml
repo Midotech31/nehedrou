@@ -148,6 +148,8 @@ jobs:
           core.tests_practice_active_actor
           core.tests_clinical_active_actor
           core.tests_restore_targets
+          core.tests_portable_restore
+          core.tests_site_acceptance
           core.tests_startup_database.PostgreSQLMigrationDatabaseRouteTests
           core.tests_concurrency.ConcurrentQualificationTests
           core.tests_access_auth.ConcurrentResponsibilityTests

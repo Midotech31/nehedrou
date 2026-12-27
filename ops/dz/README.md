@@ -1,4 +1,4 @@
-# Nehedrou 1.0.1 • pilote fictif autonome
+# Nehedrou 1.0.2 • pilote fictif autonome
 
 Sur Ubuntu 24.04 x86_64 vierge avec Docker Engine, Compose v2 récent, openssl,
 python3 et curl, depuis la racine des sources, exécuter en administrateur.
