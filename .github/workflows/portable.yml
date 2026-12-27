@@ -1,0 +1,17 @@
+name: DZ isolated installation
+on: [push]
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Export and install a clean source archive on Ubuntu
+        run: |
+          set -euo pipefail
+          git archive --format=zip HEAD -o "$RUNNER_TEMP/kit.zip"
+          unzip -q "$RUNNER_TEMP/kit.zip" -d "$RUNNER_TEMP/clean"
+          cd "$RUNNER_TEMP/clean"
+          sudo env DZ_STATE="$RUNNER_TEMP/lab" bash ops/dz/verify.sh

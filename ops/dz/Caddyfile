@@ -1,0 +1,7 @@
+# Install on the host. Set the same DNS name as DOMAIN below.
+pilot.example.invalid {
+    encode gzip
+    reverse_proxy 127.0.0.1:18080 {
+        header_up X-Forwarded-Proto https
+    }
+}

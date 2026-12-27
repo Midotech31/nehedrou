@@ -1,0 +1,74 @@
+# Run via pilot.sh. Private demonstration on loopback, behind a TLS proxy.
+x-runtime: &runtime
+  image: nehedrou-dz:${BUILD_ID:?}
+  build:
+    context: ../..
+    dockerfile: ops/dz/Dockerfile
+  environment: &config
+    POSTGRES_HOST: db
+    POSTGRES_USER: nehedrou
+    POSTGRES_DB: nehedrou
+    POSTGRES_PASSWORD: ${APP_DB_PASSWORD:?}
+    DEMO_MODE: "1"
+    DEMO_EPHEMERAL: "0"
+    DEMO_SEED_ON_START: "0"
+    DJANGO_DEBUG: "0"
+    DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?}
+    DJANGO_ALLOWED_HOSTS: ${DOMAIN:?},localhost
+    NEHEDROU_TLS_PROXY: "1"
+    PUBLIC_ORIGIN: https://${DOMAIN:?}
+    NEHEDROU_MEDIA_BACKEND: filesystem
+    NEHEDROU_MEDIA_ROOT: /private/media
+    NEHEDROU_MEDIA_DURABLE: "1"
+    EMAIL_BACKEND: core.email_backends.DisabledEmailBackend
+  volumes:
+    - private:/private
+  depends_on:
+    db:
+      condition: service_healthy
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  networks: [inside]
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:?}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./init.sh:/docker-entrypoint-initdb.d/01-role.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+      timeout: 4s
+      interval: 4s
+      retries: 35
+    networks: [inside]
+    restart: unless-stopped
+  web:
+    <<: *runtime
+    restart: unless-stopped
+    ports: ["127.0.0.1:${PORT_LOCAL:-18080}:10000"]
+    networks: [inside, edge]
+    healthcheck:
+      test: ["CMD","python","/app/ops/dz/probe.py"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 45s
+  operator:
+    <<: *runtime
+    profiles: ["manual"]
+    environment:
+      <<: *config
+      NEHEDROU_BACKUP_KEY: ${NEHEDROU_BACKUP_KEY:?}
+    volumes:
+      - private:/private
+      - ${BACKUP_DIR:?}:/archives
+networks:
+  inside:
+    internal: true
+  edge:
+volumes:
+  db:
+  private:
