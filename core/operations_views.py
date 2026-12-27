@@ -23,7 +23,7 @@ CONFIGURATION_LABELS = {
     'postgresql_configured': _('PostgreSQL configured'),
     'ephemeral_database_disabled': _('Temporary database disabled'),
     'durability_declared': _('Media durability declared by the operator'),
-    'private_remote_media_configured': _('Private remote media configured'),
+    'private_durable_media_configured': _('Private durable media configured'),
     'https_canonical_origin': _('Canonical HTTPS origin configured'),
 }
 SMTP_LABELS = {

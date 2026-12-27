@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -91,13 +92,17 @@ with patch('socket.socket.connect', side_effect=AssertionError('Network is unava
 
 @override_settings(DEMO_MODE=False, DEBUG=False, DEMO_EPHEMERAL=False,
     MFA_REQUIRED=True, MEDIA_STORAGE_DURABLE=True, MEDIA_STORAGE_BACKEND='filesystem',
-    MEDIA_ROOT='/tmp/nehedrou-readiness-test-media',
     PUBLIC_ORIGIN='https://fictional.example',
     PASSWORD_HASHERS=['django.contrib.auth.hashers.MD5PasswordHasher'],
     STORAGES={'default': {'BACKEND': 'django.core.files.storage.InMemoryStorage'},
         'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}})
 class SpokenVarietyReadinessTests(TestCase):
     def setUp(self):
+        media = tempfile.TemporaryDirectory()
+        self.addCleanup(media.cleanup)
+        location = override_settings(MEDIA_ROOT=media.name)
+        location.enable()
+        self.addCleanup(location.disable)
         self.varieties = {code: Variety.objects.create(code=code, language=code[:2], label='Fictional '+code)
             for code in DEFAULT_OFFERED_CONTENT_VARIETIES}
         self.editor = User.objects.create_user(username='coverage-clinical', email='coverage-clinical@example.test')

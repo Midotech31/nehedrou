@@ -2,6 +2,7 @@
 import os
 import re
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 from email.utils import getaddresses
 from django.conf import settings
@@ -131,15 +132,46 @@ def storage_probe(key, *, expected_sha256=None):
     return result
 
 
+def canonical_https_origin(value):
+    """Use the same bare-origin rule in both operator reports."""
+    try:
+        origin = urlsplit(value)
+        return bool(origin.scheme == 'https' and origin.hostname and origin.username is None
+                    and origin.password is None and origin.path in ('', '/') and not origin.fragment
+                    and not origin.query and (origin.port is None or origin.port > 0)
+                    and not origin.netloc.endswith(':') and not any(c.isspace() for c in value))
+    except (ValueError, TypeError):
+        return False
+
+
+def private_storage_configured():
+    """Check configuration only. Durability, permissions and recovery still need a site test."""
+    if settings.DEMO_EPHEMERAL or not settings.MEDIA_STORAGE_DURABLE:
+        return False
+    if settings.MEDIA_STORAGE_BACKEND == 's3':
+        return True
+    if settings.MEDIA_STORAGE_BACKEND != 'filesystem':
+        return False
+    try:
+        media = Path(settings.MEDIA_ROOT)
+        if not media.is_absolute() or not media.is_dir():
+            return False
+        media = media.resolve(strict=True)
+        excluded = [settings.BASE_DIR, settings.STATIC_ROOT, *settings.STATICFILES_DIRS]
+        roots = [Path(root).resolve() for root in excluded if root]
+        return all(not media.is_relative_to(root) and not root.is_relative_to(media) for root in roots)
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def operations_report(*, probe_database=False, storage_object=None, storage_expected_sha256=None):
-    origin = urlsplit(settings.PUBLIC_ORIGIN)
     configuration = {
         'debug_disabled': not settings.DEBUG,
         'postgresql_configured': settings.DATABASES['default']['ENGINE'].endswith('postgresql'),
         'ephemeral_database_disabled': not settings.DEMO_EPHEMERAL,
         'durability_declared': settings.MEDIA_STORAGE_DURABLE,
-        'private_remote_media_configured': settings.MEDIA_STORAGE_BACKEND == 's3',
-        'https_canonical_origin': origin.scheme == 'https' and bool(origin.hostname) and not origin.username and not origin.password and origin.path in ['', '/'] and not origin.query and not origin.fragment,
+        'private_durable_media_configured': private_storage_configured(),
+        'https_canonical_origin': canonical_https_origin(settings.PUBLIC_ORIGIN),
     }
     smtp = smtp_configuration()
     email = email_configuration(smtp=smtp)

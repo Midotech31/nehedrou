@@ -1,8 +1,7 @@
 """Technical launch gates. These checks never certify clinical effectiveness."""
 import json
 from collections import Counter
-from pathlib import Path
-from urllib.parse import urlsplit
+from core.ops_readiness import canonical_https_origin, private_storage_configured
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
@@ -45,28 +44,8 @@ class Command(BaseCommand):
         offered = offered_content_varieties()
         known_offered = set(Variety.objects.filter(code__in=offered).values_list('code', flat=True))
         unknown_offered = sorted(set(offered) - known_offered)
-        # Show the editorial workload without treating drafts as clinically ready.
-        # Count only the highest numbered version in each series, across states.
-        latest_by_series = {}
-        candidates = Activity.objects.filter(is_demo=False).select_related('variety').order_by('series', '-version', '-pk')
-        for activity in candidates.iterator():
-            latest_by_series.setdefault(activity.series, activity)
-        pipeline_records = {code: [] for code in offered}
-        for activity in latest_by_series.values():
-            if activity.variety.code in pipeline_records:
-                pipeline_records[activity.variety.code].append(activity)
-        editorial_pipeline = {}
-        for code, records in pipeline_records.items():
-            states = Counter(activity.state for activity in records)
-            editorial_pipeline[code] = {
-                'latest_versions': len(records),
-                'draft': states['draft'],
-                'review': states['review'],
-                'approved': states['approved'],
-                'published': states['published'],
-                'withdrawn': states['withdrawn'],
-                'missing_one_or_more_audio_references': sum(not activity.audio_a.strip() or not activity.audio_b.strip() for activity in records),
-            }
+        from catalog.review_workload import pipeline_counts
+        editorial_pipeline = pipeline_counts(offered)
         published = Activity.objects.filter(state='published', is_demo=False).select_related('variety')
         current_ids = set(current_catalog(published, real_only=True).values_list('pk', flat=True))
         # Share byte checks only within this invocation, never with a later run.
@@ -83,7 +62,6 @@ class Command(BaseCommand):
                                    for code in sorted(available_varieties) if code not in offered}
         # Re-check deployment origin and durable media. Published versions are immutable.
         unavailable = sum(not qualified[a.pk] for a in catalogue)
-        origin = urlsplit(settings.PUBLIC_ORIGIN)
         smtp = smtp_configuration()
         email = email_configuration(smtp=smtp)
         register = ProcessingActivity.objects.filter(organization__isnull=True, active=True)
@@ -99,9 +77,9 @@ class Command(BaseCommand):
             'demonstration_disabled': not settings.DEMO_MODE,
             'debug_disabled': not settings.DEBUG,
             'postgresql': connection.vendor == 'postgresql',
-            'private_durable_media_configured': settings.MEDIA_STORAGE_DURABLE and not settings.DEMO_EPHEMERAL and (settings.MEDIA_STORAGE_BACKEND == 's3' or not Path(settings.MEDIA_ROOT).resolve().is_relative_to(Path(settings.BASE_DIR).resolve())),
+            'private_durable_media_configured': private_storage_configured(),
             'privileged_mfa_required': settings.MFA_REQUIRED,
-            'public_https_origin': origin.scheme == 'https' and bool(origin.netloc) and not origin.username and not origin.password,
+            'public_https_origin': canonical_https_origin(settings.PUBLIC_ORIGIN),
             'email_configured': email['configured'],
             'offered_content_varieties_exist': not unknown_offered,
             'current_available_nondemo_content_in_each_offered_variety': not unknown_offered and all(available_by_variety.values()),
