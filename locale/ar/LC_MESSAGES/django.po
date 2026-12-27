@@ -6023,3 +6023,12 @@ msgstr "يجب أن يخص دليل معرفة الكلمات والصور ال�
 
 msgid "An unchanged selection keeps its recorded fingerprint. Remove a reference explicitly to clear it."
 msgstr "يحتفظ الاختيار غير المعدّل ببصمته المسجّلة. امسحوا الإحالة باختيار إزالتها صراحةً."
+
+msgid "Please reopen the form"
+msgstr "أعِد فتح الاستمارة"
+
+msgid "We could not verify this form. Nothing was submitted. Allow cookies for this site and reopen the page before trying again."
+msgstr "تعذّر التحقق من الاستمارة. لم تُحفظ أي تغييرات. اسمح بملفات تعريف الارتباط لهذا الموقع وأعِد فتح الصفحة قبل المحاولة مجددًا."
+
+msgid "Guided speech and language practice at home"
+msgstr "تدريبات النطق واللغة في البيت"

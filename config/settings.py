@@ -153,7 +153,8 @@ except (ValueError, TypeError):
     raise ImproperlyConfigured('PUBLIC_ORIGIN must be a complete HTTP(S) origin without credentials, paths, queries or fragments.') from None
 if not _origin_valid:
     raise ImproperlyConfigured('PUBLIC_ORIGIN must be a complete HTTP(S) origin without credentials, paths, queries or fragments.')
-if IS_RENDER:
+# Opt in only behind a proxy that overwrites the header and isolates the upstream.
+if IS_RENDER or os.getenv('NEHEDROU_TLS_PROXY') == '1':
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = 'Lax'
@@ -167,3 +168,5 @@ SECURE_HSTS_PRELOAD = not DEBUG
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = 'DENY'
 
+
+CSRF_FAILURE_VIEW = 'core.session_error.csrf_failure'

@@ -6023,3 +6023,12 @@ msgstr "Le justificatif de familiarité doit concerner la variété parlée de l
 
 msgid "An unchanged selection keeps its recorded fingerprint. Remove a reference explicitly to clear it."
 msgstr "Une sélection inchangée conserve son empreinte enregistrée. Pour effacer une référence, demandez explicitement son retrait."
+
+msgid "Please reopen the form"
+msgstr "Rouvrez le formulaire"
+
+msgid "We could not verify this form. Nothing was submitted. Allow cookies for this site and reopen the page before trying again."
+msgstr "Le formulaire n’a pas pu être vérifié. Aucune modification n’a été enregistrée. Autorisez les cookies pour ce site et rouvrez la page avant de réessayer."
+
+msgid "Guided speech and language practice at home"
+msgstr "Exercices d’orthophonie à la maison"

@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% load i18n %}
+{% block title %}{% translate "Please reopen the form" %} · Nehedrou{% endblock %}
+{% block content %}
+<section class="card auth-card" aria-labelledby="retry-heading">
+  <h1 id="retry-heading">{% translate "Please reopen the form" %}</h1>
+  <p>{% translate "We could not verify this form. Nothing was submitted. Allow cookies for this site and reopen the page before trying again." %}</p>
+  <div class="actions">
+    {% if signin %}<a class="button" href="{% url 'login' %}">{% translate "Sign in" %}</a>{% endif %}
+    <a class="button secondary" href="{% url 'home' %}">{% translate "Home page" %}</a>
+  </div>
+</section>
+{% endblock %}

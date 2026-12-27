@@ -6023,3 +6023,12 @@ msgstr "The familiarity evidence must concern the activity’s spoken variety."
 
 msgid "An unchanged selection keeps its recorded fingerprint. Remove a reference explicitly to clear it."
 msgstr "An unchanged selection keeps its recorded fingerprint. Remove a reference explicitly to clear it."
+
+msgid "Please reopen the form"
+msgstr "Please reopen the form"
+
+msgid "We could not verify this form. Nothing was submitted. Allow cookies for this site and reopen the page before trying again."
+msgstr "We could not verify this form. Nothing was submitted. Allow cookies for this site and reopen the page before trying again."
+
+msgid "Guided speech and language practice at home"
+msgstr "Guided speech and language practice at home"

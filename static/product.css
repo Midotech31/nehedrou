@@ -405,3 +405,16 @@ html:lang(ar) :is(.helptext,.program-meta,.report-row small,footer,.sidebar-note
 
 /* Long authored task identifiers must remain readable on narrow screens. */
 .protocol-description{overflow-wrap:anywhere}
+
+/* Keep keyboard navigation visible in both writing directions. */
+:where(a,button,input,select,textarea,summary):focus-visible {
+  outline: 3px solid #134e68;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px #fff;
+}
+.auth-card input { max-inline-size:100%; min-inline-size:0; }
+.auth-card .errorlist { padding-inline-start:1.3rem; overflow-wrap:anywhere; }
+@media (prefers-reduced-motion:reduce) {
+  html { scroll-behavior:auto; }
+  .button, .brand-logo, .language-option { transition:none; }
+}
